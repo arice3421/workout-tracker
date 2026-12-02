@@ -1094,6 +1094,7 @@
         </div>
         <div class="timer-controls">
           <button class="t-btn primary" id="timerPauseBtn" type="button">Pause</button>
+          <button class="t-btn" id="timerMinusBtn" type="button">-15s</button>
           <button class="t-btn" id="timerPlusBtn" type="button">+15s</button>
           <button class="t-btn" id="timerResetBtn" type="button" aria-label="Reset Timer">↺</button>
           <button class="t-btn" id="timerCloseBtn" type="button" aria-label="Close Timer">✕</button>
@@ -1325,7 +1326,7 @@
       id: 'd4',
       shortLabel: 'Thu D4',
       subLabel: 'Upper B',
-      title: 'Day 4 (Thu) — Back, Arms & Grip',
+      title: 'Day 4 (Thu) — Back, Lower Chest, Arms & Grip',
       phase: 2,
       phaseLabel: 'Phase 2 Strength',
       hasPrimer: true,
@@ -1334,6 +1335,7 @@
         { id: 'd4_e1', block: 'Sneaky Strength', name: 'Locked Smith Open-Angle Pull Hold', sets: 3, target: '8s', hold: 8, rest: 120, repsPlaceholder: '8s', cue: 'Pull upward at 85–90% effort, elbows open 100–110°, open-thumb/hook grip or straps, wrists neutral.' },
         { id: 'd4_e2', block: 'Muscle + Tendon', name: 'Chest-Supported Row (DB or Machine)', sets: 4, target: '6–8', hold: 0, rest: 120, repsPlaceholder: '6-8', cue: 'Use lifting straps on heavy sets; 3-second lower; stop elbows in line with torso.' },
         { id: 'd4_e3', block: 'Muscle + Tendon', name: 'Neutral-Grip Lat Pulldown', sets: 3, target: '8–10', hold: 0, rest: 90, repsPlaceholder: '8-10', cue: 'Use lifting straps; 3-second controlled return; pull to chin/collarbone level.' },
+        { id: 'd4_e_pushups', block: 'Lower Chest', name: 'Hands-Elevated Push-Ups (Lower Chest)', sets: 3, target: '10–15', hold: 0, rest: 60, repsPlaceholder: '10-15', cue: 'Hands on bench or Smith bar (downward press angle for lower pecs). 3s slow lower; stop elbows at ~90° (nerve-safe, no deep folding). Add weighted vest to progress.' },
         { id: 'd4_e4', block: 'Posture / Armor', name: 'Rope Cable Face Pulls', sets: 3, target: '12–15', hold: 0, rest: 60, repsPlaceholder: '12-15', cue: 'Pull toward forehead with external rotation at finish; zero elbow pinching.' },
         { id: 'd4_e5', block: 'Nerve-Safe Arms', name: 'Standing or Incline DB Hammer Curls', sets: 3, target: '8–10', hold: 0, rest: 60, repsPlaceholder: '8-10', cue: '3-second lower, neutral grip, elbows free in space (no pad). Stop at ~90–100° bend.' },
         { id: 'd4_e6', block: 'Superman Grip', name: 'Straight-Arm Dead Hangs', sets: 3, target: '25–45s', hold: 30, rest: 90, repsPlaceholder: '30s', cue: 'Elbows fully straight, shoulders packed down. Progress to towel/Fat Gripz once 45s is easy.' },
@@ -1359,25 +1361,38 @@
       ]
     },
     {
-      id: 'wknd',
-      shortLabel: 'Sat/Sun',
+      id: 'sat',
+      shortLabel: 'Sat',
       subLabel: 'Micro',
-      title: 'Weekend — Home Micro-Sessions',
+      title: 'Saturday — Home Micro-Session',
       phase: 1,
       phaseLabel: '6.5 Min Signal',
       hasPrimer: false,
       highlightNerve: false,
       exercises: [
-        { id: 'wk_e1', block: 'Patellar Tendon', name: 'Saturday: Wall Sit Isometric Hold', sets: 4, target: '30s', hold: 30, rest: 90, repsPlaceholder: '30s', cue: '70–75% effort. No dynamic leg reps afterward.' },
-        { id: 'wk_e2', block: 'Achilles Tendon', name: 'Sunday: Stair / Step-Edge Calf Hold (Heels Dropped)', sets: 4, target: '30s', hold: 30, rest: 90, repsPlaceholder: '30s', cue: '70–75% effort on bottom stair step, heels dropped slightly. No dynamic leg reps afterward.' }
+        { id: 'wk_e1', block: 'Patellar Tendon', name: 'Wall Sit Isometric Hold', sets: 4, target: '30s', hold: 30, rest: 90, repsPlaceholder: '30s', cue: '70–75% effort. No dynamic leg reps afterward.' }
+      ]
+    },
+    {
+      id: 'sun',
+      shortLabel: 'Sun',
+      subLabel: 'Micro',
+      title: 'Sunday — Home Micro-Session',
+      phase: 1,
+      phaseLabel: '6.5 Min Signal',
+      hasPrimer: false,
+      highlightNerve: false,
+      exercises: [
+        { id: 'wk_e2', block: 'Achilles Tendon', name: 'Stair / Step-Edge Calf Hold (Heels Dropped)', sets: 4, target: '30s', hold: 30, rest: 90, repsPlaceholder: '30s', cue: '70–75% effort on bottom stair step, heels dropped slightly. No dynamic leg reps afterward.' }
       ]
     }
   ];
 
   /* ==========================================================================
-     2. STATE MANAGEMENT & LOCALSTORAGE PERSISTENCE
+     2. STATE MANAGEMENT & SMART LOCALSTORAGE AUTO-MIGRATION
      ========================================================================== */
-  const STORAGE_KEY = 'hybrid_tendon_tracker_v1';
+  const STORAGE_KEY = 'hybrid_workout_tracker_v1';
+  let migratedFromLegacy = false;
 
   let state = {
     currentWeek: 1,
@@ -1388,12 +1403,99 @@
     logs: {}
   };
 
+  function migrateLogsObject(sourceLogs) {
+    const out = {};
+    if (!sourceLogs || typeof sourceLogs !== 'object') return out;
+    Object.keys(sourceLogs).forEach(key => {
+      const entry = sourceLogs[key];
+      // Split legacy combined weekend key (w1_wknd) into separate sat & sun keys
+      const wkndMatch = key.match(/^w(\d+)_wknd$/);
+      if (wkndMatch && entry && typeof entry === 'object') {
+        const w = wkndMatch[1];
+        const sets = entry.sets || {};
+        if (sets.wk_e1 || entry.notes || entry.pain !== null || entry.nerve) {
+          out[`w${w}_sat`] = {
+            primer: { big6: false, nerve: false },
+            sets: sets.wk_e1 ? { wk_e1: sets.wk_e1 } : {},
+            pain: entry.pain !== undefined ? entry.pain : null,
+            nerve: entry.nerve || '',
+            nightBrace: !!entry.nightBrace,
+            notes: entry.notes || ''
+          };
+        }
+        if (sets.wk_e2) {
+          out[`w${w}_sun`] = {
+            primer: { big6: false, nerve: false },
+            sets: { wk_e2: sets.wk_e2 },
+            pain: null,
+            nerve: '',
+            nightBrace: false,
+            notes: ''
+          };
+        }
+      } else {
+        out[key] = entry;
+      }
+    });
+    return out;
+  }
+
+  function migratePushupsToDay4(logsObj) {
+    if (!logsObj || typeof logsObj !== 'object') return false;
+    let changed = false;
+    for (let w = 1; w <= 6; w++) {
+      const d2Key = `w${w}_d2`;
+      const d4Key = `w${w}_d4`;
+      const d2Sets = logsObj[d2Key] && logsObj[d2Key].sets;
+      if (d2Sets && d2Sets.d2_e_pushups) {
+        if (!logsObj[d4Key]) {
+          logsObj[d4Key] = { primer: { big6: false, nerve: false }, sets: {}, pain: null, nerve: '', nightBrace: false, notes: '' };
+        }
+        if (!logsObj[d4Key].sets) logsObj[d4Key].sets = {};
+        if (!logsObj[d4Key].sets.d4_e_pushups) {
+          logsObj[d4Key].sets.d4_e_pushups = d2Sets.d2_e_pushups;
+        }
+        delete d2Sets.d2_e_pushups;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         state = Object.assign(state, parsed);
+        if (state.currentDayId === 'wknd') state.currentDayId = 'sat';
+        if (migratePushupsToDay4(state.logs)) saveState();
+        return;
+      }
+      // Non-destructively scan localStorage for any previous workout tracker data
+      const candidateKeys = ['hybrid_tendon_tracker_v1'];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k !== STORAGE_KEY && /workout|tracker|hybrid/i.test(k) && !candidateKeys.includes(k)) {
+          candidateKeys.push(k);
+        }
+      }
+      for (const key of candidateKeys) {
+        const legacyRaw = localStorage.getItem(key);
+        if (!legacyRaw) continue;
+        try {
+          const parsed = JSON.parse(legacyRaw);
+          if (parsed && typeof parsed === 'object' && parsed.logs && Object.keys(parsed.logs).length > 0) {
+            state = Object.assign(state, parsed, {
+              logs: migrateLogsObject(parsed.logs),
+              currentDayId: parsed.currentDayId === 'wknd' ? 'sat' : (parsed.currentDayId || 'd1')
+            });
+            migratePushupsToDay4(state.logs);
+            saveState(); // Save to new key while leaving original key intact as fallback
+            migratedFromLegacy = true;
+            break;
+          }
+        } catch (e) {}
       }
     } catch (err) {
       console.error('Failed to load state:', err);
@@ -1421,6 +1523,7 @@
         sets: {},
         pain: null,
         nerve: '',
+        nightBrace: false,
         notes: ''
       };
     }
@@ -1621,8 +1724,16 @@
       return;
     }
     timer.isRunning = !timer.isRunning;
-    if (timer.isRunning) requestWakeLock();
-    else releaseWakeLock();
+    if (timer.isRunning) {
+      requestWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+    updateTimerUI();
+  });
+
+  document.getElementById('timerMinusBtn').addEventListener('click', () => {
+    timer.remainingSeconds = Math.max(1, timer.remainingSeconds - 15);
     updateTimerUI();
   });
 
@@ -1869,6 +1980,15 @@
           </div>
           <div class="nerve-grid">${nerveBtns}</div>
         </div>
+        <div class="checkin-group">
+          <div class="primer-item ${dayLog.nightBrace ? 'checked' : ''}" id="nightBraceToggle" role="checkbox" aria-checked="${!!dayLog.nightBrace}">
+            <div class="primer-check">${dayLog.nightBrace ? '✓' : ''}</div>
+            <div class="primer-text">
+              <strong>Night Brace Worn (Splints IN, ~30–45° relaxed angle)</strong>
+              <span>Tap to log comfortable overnight elbow positioning.</span>
+            </div>
+          </div>
+        </div>
         <div class="checkin-group" style="margin-bottom:0">
           <div class="checkin-label"><span>Session Notes</span></div>
           <textarea class="notes-textarea" id="sessionNotes" placeholder="Log form tweaks, next-morning stiffness, or elbow comfort...">${escapeHtml(dayLog.notes || '')}</textarea>
@@ -2003,6 +2123,15 @@
       });
     });
 
+    const braceEl = document.getElementById('nightBraceToggle');
+    if (braceEl) {
+      braceEl.addEventListener('click', () => {
+        dayLog.nightBrace = !dayLog.nightBrace;
+        saveState();
+        renderMain();
+      });
+    }
+
     const notesEl = document.getElementById('sessionNotes');
     if (notesEl) {
       notesEl.addEventListener('input', () => {
@@ -2077,11 +2206,14 @@
       try {
         const parsed = JSON.parse(ev.target.result);
         if (parsed && typeof parsed === 'object' && parsed.logs) {
-          state = Object.assign(state, parsed);
+          const migrated = migrateLogsObject(parsed.logs);
+          state.logs = Object.assign({}, state.logs, migrated);
+          migratePushupsToDay4(state.logs);
+          if (parsed.currentWeek) state.currentWeek = parsed.currentWeek;
           saveState();
           renderAll();
           closeModal('backupModal');
-          showToast('Backup restored');
+          showToast('Backup merged & restored');
         } else {
           showToast('Invalid backup file');
         }
@@ -2171,6 +2303,9 @@
   initPWAManifest();
   loadState();
   renderAll();
+  if (migratedFromLegacy) {
+    showToast('Previous workouts automatically imported!');
+  }
 })();
 </script>
 </body>
